@@ -1,0 +1,287 @@
+HOW TO RUN "sih-hall-allocation-change2-atomic-writes" IN VS CODE
+==================================================================
+Step-by-step guide. No prior Node.js or VS Code experience assumed.
+
+
+STEP 0 — WHAT YOU NEED FIRST
+-----------------------------
+1. Visual Studio Code installed
+   Download: https://code.visualstudio.com/
+
+2. Node.js version 22 or newer installed
+   Download: https://nodejs.org/  (choose the "Current" version, not LTS,
+   to make sure you get 22+)
+
+   Check it worked: open a terminal (see Step 2 below for how) and type:
+       node --version
+   You should see something like v22.x.x. If it says v20 or lower, this
+   project will NOT run (it needs Node's built-in SQLite support, which
+   only exists from Node 22 onward). Reinstall a newer Node.js if needed.
+
+3. The project folder, unzipped somewhere you can find it, e.g.:
+   C:\Users\YourName\Documents\sih-hall-allocation-change2-atomic-writes
+   or
+   /home/yourname/sih-hall-allocation-change2-atomic-writes
+
+
+STEP 1 — OPEN THE PROJECT IN VS CODE
+--------------------------------------
+1. Open VS Code.
+2. Go to File > Open Folder... (Mac: File > Open...)
+3. Select the unzipped project folder (the one that directly contains
+   package.json, src/, tests/, etc. — not a parent folder that CONTAINS
+   that folder).
+4. VS Code will open with a file explorer on the left showing:
+     src/
+     tests/
+     scripts/
+     data/
+     package.json
+     README.md
+     .gitignore
+
+
+STEP 2 — OPEN A TERMINAL INSIDE VS CODE
+------------------------------------------
+1. Go to the top menu: Terminal > New Terminal
+   (or press Ctrl + ` on Windows/Linux, Cmd + ` on Mac)
+2. A terminal panel opens at the bottom, already sitting inside the
+   project folder. Everything from here on is typed into this terminal.
+
+
+STEP 3 — CHECK NODE IS WORKING
+---------------------------------
+Type:
+    node --version
+Confirm it prints v22.x.x or higher. If not, stop and reinstall Node.js
+first (Step 0), then reopen the terminal.
+
+
+STEP 4 — NO INSTALL STEP NEEDED
+-----------------------------------
+Normally at this point you would run "npm install". This project does
+NOT need that — it was deliberately built with zero external packages,
+using only Node's own built-in modules. You can skip straight to running
+it. (There is no node_modules folder, and that is expected, not a
+mistake.)
+
+
+STEP 5 — LOAD SAMPLE DATA
+----------------------------
+Type:
+    npm run seed
+
+This creates a database file at data/hall_allocation.db and fills it
+with:
+  - 6 exam halls
+  - 3 examinations
+  - 120 candidates (40 registered per examination)
+
+You should see console output confirming this, ending with something
+like:
+    Seeded 6 halls, 3 examinations, 120 candidates.
+
+
+STEP 6 — RUN THE ALL-OR-NOTHING DEMO (THE MAIN POINT OF THIS PROJECT)
+--------------------------------------------------------------------------
+This project's headline feature is a live, automatic proof that a
+two-table write can't be left half-done. You do not need to start the
+server or type curl commands for this — one command does everything by
+itself, including starting its own temporary server internally. Type:
+
+    npm run demo:atomicity
+
+Read the output top to bottom. It walks through six steps:
+
+  Step 1 — creates one real examination, for contrast.
+  Step 2 — shows the candidates and registrations tables both start at
+           0 rows.
+  Step 3 — sends a request to create a new candidate AND register them
+           for examination_id 999999 — an examination that does NOT
+           exist. This deliberately forces the second of the two writes
+           to fail.
+  Step 4 — shows the candidates and registrations tables are STILL at
+           0 rows after that failed attempt — proving the first write
+           (creating the candidate) was undone when the second write
+           failed, rather than being left behind as an orphan row.
+  Step 5 — directly searches the database for the candidate that would
+           have been left behind, and confirms it is not there.
+  Step 6 — proves the same endpoint still works completely normally
+           when given a real, valid examination_id.
+
+The last line will read:
+    PASS: write #2 failed, write #1 was undone. candidates=0,
+    registrations=0 after the failed attempt.
+
+That PASS line is the evidence for Task/Change 2: "if the second write
+fails, the first must be undone so nothing is left half-done."
+
+
+STEP 7 — START THE SERVER TO TRY IT YOURSELF
+------------------------------------------------
+Type:
+    npm start
+
+You should see:
+    Exam Hall Seat Allocation Service listening on http://localhost:3000
+
+Leave this terminal running — the server stays alive here. Do NOT type
+anything else into this same terminal while the server is running, or
+you will interrupt it. (You can press Ctrl + C at any time to stop the
+server.)
+
+
+STEP 8 — OPEN A SECOND TERMINAL TO TALK TO THE SERVER
+---------------------------------------------------------
+1. With the server still running in the first terminal, open a second
+   one: click the "+" icon in the terminal panel, or Terminal > New
+   Terminal again.
+2. This gives you a fresh prompt in the same project folder, while the
+   server keeps running in the first one.
+
+
+STEP 9 — TRY THE NEW ATOMIC ENDPOINT YOURSELF
+--------------------------------------------------
+In the SECOND terminal, first check how many candidates already exist
+(seed.js from Step 5 already made 120):
+
+    curl http://localhost:3000/candidates
+
+Now try creating-and-registering a NEW candidate against a real
+examination (examination_id 1 exists from the seed data):
+
+    curl -X POST http://localhost:3000/candidates/register-for-exam ^
+      -H "Content-Type: application/json" ^
+      -d "{\"name\":\"Test Person\",\"roll_number\":\"MANUAL-001\",\"examination_id\":1}"
+
+(On Mac/Linux, replace the "^" line-continuation characters with "\"
+instead, or just type it all on one line.)
+
+You should get back HTTP 201 with both the new candidate and the new
+registration in the response.
+
+Now force the failure yourself, using an examination_id that does not
+exist:
+
+    curl -X POST http://localhost:3000/candidates/register-for-exam ^
+      -H "Content-Type: application/json" ^
+      -d "{\"name\":\"Should Not Exist\",\"roll_number\":\"MANUAL-BAD\",\"examination_id\":999999}"
+
+You should get back HTTP 409 with a message saying the examination
+doesn't exist and that nothing was created. Confirm nothing was left
+behind:
+
+    curl http://localhost:3000/candidates
+
+"MANUAL-BAD" should NOT appear anywhere in that list.
+
+When you're done experimenting, go back to the FIRST terminal (the one
+running the server) and press Ctrl + C to stop it.
+
+(If "curl" is not recognized on Windows, use PowerShell's built-in
+Invoke-RestMethod instead, or install a free tool like Postman/Thunder
+Client — see Step 12 below.)
+
+
+STEP 10 — RUN THE FULL AUTOMATED TEST SUITE
+------------------------------------------------
+Stop the server first if it's still running (Ctrl + C in that
+terminal). Then, in any terminal, type:
+
+    npm test
+
+This runs every automated check in the tests/ folder, including
+tests/atomicity.test.js, which contains three tests: a normal
+successful two-table write, a forced failure showing the rollback
+leaves zero orphan rows, and a second forced-failure variant run right
+after real data already exists. You should see a summary like:
+
+    # tests 11
+    # pass 11
+    # fail 0
+
+All tests passing (fail 0) means the project is working correctly on
+your machine.
+
+
+STEP 11 — EXPLORE THE CODE
+------------------------------
+Click these files in the VS Code file explorer on the left to see how
+this works:
+
+  src/handlers.js
+      Look for the function named "createCandidateAndRegister" — this
+      is the whole feature. Read the comment above it: it explains
+      that the function deliberately does NOT check the examination_id
+      exists before trying to write, on purpose, so the database's own
+      foreign-key rule is what causes the failure that gets rolled back.
+
+  src/app.js
+      Look for the line:
+          router.post('/candidates/register-for-exam', ...)
+      This connects the URL you called with curl in Step 9 to that
+      function.
+
+  src/db.js
+      Look for the line "PRAGMA foreign_keys = ON;" near the top of the
+      SCHEMA text. This is what makes SQLite reject the second write
+      when the examination_id is fake — without this line, the bad
+      write would silently succeed instead of failing.
+
+  scripts/demo-atomicity.js
+      This is the script Step 6 ran. Reading it top to bottom shows
+      exactly what it checks and in what order.
+
+  README.md
+      Open this file (right-click it and choose "Open Preview", or just
+      read it as plain text) for full documentation of every endpoint in
+      the whole project, not just the new one.
+
+
+STEP 12 (OPTIONAL) — USING A GRAPHICAL API CLIENT INSTEAD OF curl
+---------------------------------------------------------------------
+If typing curl commands feels awkward, you can install the free
+"Thunder Client" extension inside VS Code itself:
+
+1. Click the Extensions icon on the far-left sidebar (looks like four
+   squares).
+2. Search for "Thunder Client".
+3. Click Install.
+4. A new lightning-bolt icon appears in the sidebar — click it.
+5. Click "New Request", choose POST, and enter:
+       http://localhost:3000/candidates/register-for-exam
+6. Click the "Body" tab, choose JSON, and paste in:
+       { "name": "Test Person", "roll_number": "MANUAL-001", "examination_id": 1 }
+7. Click Send. The response appears in the same window.
+
+This does exactly what curl did in Step 9, with buttons instead of
+typed commands. Remember the server (Step 7) must still be running in a
+terminal for this to work.
+
+
+TROUBLESHOOTING
+------------------
+"Cannot find module 'node:sqlite'" or similar
+  -> Your Node.js version is too old. Run "node --version" and make
+     sure it says v22 or higher (Step 3). Reinstall Node.js if not.
+
+"unable to open database file"
+  -> The data/ folder is missing. Make sure you're running commands
+     from inside the project folder (the terminal prompt should show
+     the project's name), and that a "data" folder exists next to
+     package.json. Run "npm run seed" again.
+
+"Error: listen EADDRINUSE: address already in use :::3000"
+  -> A server is already running on port 3000 (maybe from an earlier
+     Step 7 you forgot to stop). Find that terminal and press Ctrl + C,
+     or close and reopen all terminals, then try "npm start" again.
+
+curl not found on Windows
+  -> Use PowerShell's Invoke-RestMethod instead (see Step 9), or install
+     the Thunder Client extension (Step 12).
+
+"examination 999999 does not exist" appears even when I expected success
+  -> That is the correct, intended behaviour, not a bug — you likely
+     used an examination_id that doesn't exist yet. Run
+     "curl http://localhost:3000/examinations" to see which ids are
+     valid (1, 2, 3 after seeding), and use one of those instead.

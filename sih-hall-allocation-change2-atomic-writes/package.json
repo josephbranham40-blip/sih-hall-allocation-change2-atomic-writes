@@ -1,0 +1,17 @@
+{
+  "name": "exam-hall-seat-allocation-service",
+  "version": "1.0.0",
+  "description": "SIH 2026 Internal Practical Assessment — Examination Hall Seat Allocation Service (API-only, no UI)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "seed": "node src/seed.js",
+    "test": "node --test tests/**/*.test.js",
+    "demo:concurrency": "node scripts/demo-concurrency.js",
+    "demo:atomicity": "node scripts/demo-atomicity.js"
+  },
+  "license": "MIT"
+}
